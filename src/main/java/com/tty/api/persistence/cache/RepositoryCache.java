@@ -244,6 +244,22 @@ public final class RepositoryCache<T> {
         }
     }
 
+    public int singleCount() {
+        synchronized (lock) {
+            singles.cleanUp();
+            this.drain();
+            return (int) singles.estimatedSize();
+        }
+    }
+
+    public int collectionCount() {
+        synchronized (lock) {
+            collections.cleanUp();
+            this.drain();
+            return (int) collections.estimatedSize();
+        }
+    }
+
     private void logLookup(String entity, String kind, Query<?> query, int page, int size, boolean hit) {
         if ("PAGE".equals(kind)) {
             this.log.debug("[cache] {} {} {} {} page={} size={}", entity, kind, hit ? "HIT" : "MISS", query, page, size);

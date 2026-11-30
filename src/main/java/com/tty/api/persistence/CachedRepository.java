@@ -209,6 +209,14 @@ public final class CachedRepository<T, ID> implements AutoCloseable {
         return this.cache.queryCount();
     }
 
+    public int cachedSingleCount() {
+        return this.cache.singleCount();
+    }
+
+    public int cachedCollectionCount() {
+        return this.cache.collectionCount();
+    }
+
     public CompletableFuture<Void> closeAsync() {
         synchronized (this.lifecycle) {
             this.closing = true;
