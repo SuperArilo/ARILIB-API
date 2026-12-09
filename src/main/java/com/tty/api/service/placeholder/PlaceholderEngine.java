@@ -24,8 +24,6 @@ import java.util.concurrent.CompletableFuture;
 
 public interface PlaceholderEngine {
 
-    boolean t = Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI");
-
     /**
      * 渲染指定内容，可经过 PlaceholderAPI 和插件自定义占位符替换
      * @param template 渲染内容
@@ -168,7 +166,9 @@ public interface PlaceholderEngine {
 
     default String processPlaceholder(@Nullable String content, OfflinePlayer offlinePlayer) {
         if (content == null || content.isEmpty()) return content;
-        return t ? PlaceholderAPI.setPlaceholders(offlinePlayer, content):content;
+        return Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")
+            ? PlaceholderAPI.setPlaceholders(offlinePlayer, content)
+            : content;
     }
 
 }
