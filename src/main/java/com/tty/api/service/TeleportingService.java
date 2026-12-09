@@ -56,4 +56,9 @@ public interface TeleportingService {
      */
     void cancel(UUID uuid);
 
+    /**
+     * 重置所有传送状态
+     */
+    void reset();
+
 }
