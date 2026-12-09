@@ -3,14 +3,24 @@ package com.tty.api;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
+import com.google.gson.TypeAdapter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.JsonWriter;
 import com.tty.api.configuration.AllowDownloadConfiguration;
 import com.tty.api.configuration.BaseConfiguration;
 import com.tty.api.event.WhenPluginConfigReloadCompleteEvent;
+import com.tty.api.service.placeholder.PlaceholderEngine;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import okhttp3.*;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -20,6 +30,7 @@ import java.io.*;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,13 +46,18 @@ public class ConfigurationManager {
             .writeTimeout(30, TimeUnit.SECONDS)
             .build();
 
-    private final Gson gson = new GsonBuilder().setPrettyPrinting().excludeFieldsWithoutExposeAnnotation().create();
+    private final Gson gson;
     private final LoaderOptions loaderOptions;
 
     private final Map<Class<? extends BaseConfiguration>, BaseConfiguration> configurationMap = new ConcurrentHashMap<>();
 
     public ConfigurationManager(AbstractJavaPlugin plugin) {
         this.plugin = plugin;
+        this.gson = new GsonBuilder()
+                .setPrettyPrinting()
+                .excludeFieldsWithoutExposeAnnotation()
+                .registerTypeAdapter(ItemStack.class, new ItemStackAdapter(plugin))
+                .create();
         LoaderOptions loaderOptions = new LoaderOptions();
         loaderOptions.setAllowRecursiveKeys(true);
         loaderOptions.setAllowDuplicateKeys(false);
@@ -156,11 +172,11 @@ public class ConfigurationManager {
     }
 
     private void downloadSync(AllowDownloadConfiguration download) {
-        File targetFile = new File(plugin.getDataFolder(), download.getRelativePath());
+        File targetFile = new File(this.plugin.getDataFolder(), download.getRelativePath());
         Request request = new Request.Builder().url(download.getDownloadUrl()).build();
-        try (Response response = client.newCall(request).execute()) {
+        try (Response response = this.client.newCall(request).execute()) {
             if (!response.isSuccessful()) {
-                plugin.getLog().warn("download file error. code: {}", response.code());
+                this.plugin.getLog().warn("download file error. code: {}", response.code());
                 return;
             }
             targetFile.getParentFile().mkdirs();
@@ -169,14 +185,14 @@ public class ConfigurationManager {
             }
             download.setConfiguration(YamlConfiguration.loadConfiguration(targetFile));
             this.configurationMap.put(download.getClass(), download);
-            plugin.getLog().debug("file save to {}", targetFile);
+            this.plugin.getLog().debug("file save to {}", targetFile);
         } catch (IOException e) {
-            plugin.getLog().warn(e, "file download/save error, url: {}", download.getDownloadUrl());
+            this.plugin.getLog().warn(e, "file download/save error, url: {}", download.getDownloadUrl());
         }
     }
 
     private void downloadAsync(AllowDownloadConfiguration download, Runnable onComplete) {
-        File targetFile = new File(plugin.getDataFolder(), download.getRelativePath());
+        File targetFile = new File(this.plugin.getDataFolder(), download.getRelativePath());
         Request request = new Request.Builder().header("User-Agent", "PaperMC-Plugin").url(download.getDownloadUrl()).build();
         this.client.newCall(request).enqueue(new Callback() {
             @Override
@@ -269,6 +285,99 @@ public class ConfigurationManager {
                 this.plugin.getLog().error(e);
             }
         });
+    }
+
+    private static class ItemStackAdapter extends TypeAdapter<ItemStack> {
+
+        private final AbstractJavaPlugin plugin;
+
+        ItemStackAdapter(AbstractJavaPlugin plugin) {
+            this.plugin = plugin;
+        }
+
+        @Override
+        public void write(JsonWriter out, ItemStack value) throws IOException {
+            if (value == null) {
+                out.nullValue();
+                return;
+            }
+            out.beginObject();
+            out.name("material").value(value.getType().name());
+            out.name("amount").value(value.getAmount());
+            MiniMessage miniMessage = MiniMessage.miniMessage();
+            ItemMeta meta = value.getItemMeta();
+            if (meta != null) {
+                Component displayName = meta.displayName();
+                if (displayName != null) {
+                    out.name("displayName").value(miniMessage.serialize(displayName));
+                }
+                if (meta.hasLore()) {
+                    List<Component> lore = meta.lore();
+                    if (lore != null && !lore.isEmpty()) {
+                        out.name("lore");
+                        out.beginArray();
+                        for (Component line : lore) {
+                            out.value(miniMessage.serialize(line));
+                        }
+                        out.endArray();
+                    }
+                }
+            }
+            out.endObject();
+        }
+
+        @Override
+        public ItemStack read(JsonReader in) throws IOException {
+            if (in.peek() == JsonToken.NULL) {
+                in.nextNull();
+                return null;
+            }
+            String material = null;
+            int amount = 1;
+            String displayName = null;
+            List<String> lore = null;
+
+            in.beginObject();
+            while (in.hasNext()) {
+                switch (in.nextName()) {
+                    case "material" -> material = in.nextString();
+                    case "amount" -> amount = in.nextInt();
+                    case "displayName" -> displayName = in.nextString();
+                    case "lore" -> {
+                        lore = new ArrayList<>();
+                        in.beginArray();
+                        while (in.hasNext()) {
+                            lore.add(in.nextString());
+                        }
+                        in.endArray();
+                    }
+                    default -> in.skipValue();
+                }
+            }
+            in.endObject();
+
+            if (material == null) {
+                return null;
+            }
+            PlaceholderEngine engine = plugin.getEngine();
+            ItemStack item = ItemStack.of(Material.valueOf(material));
+            item.setAmount(amount);
+            ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                if (displayName != null) {
+                    meta.displayName(engine.build(displayName, null));
+                }
+                if (lore != null) {
+                    List<Component> loreComponents = new ArrayList<>();
+                    for (String line : lore) {
+                        loreComponents.add(engine.build(line, null));
+                    }
+                    meta.lore(loreComponents);
+                }
+                item.setItemMeta(meta);
+            }
+            return item;
+        }
     }
 
 }

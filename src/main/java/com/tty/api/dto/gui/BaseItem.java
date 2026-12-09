@@ -13,6 +13,7 @@ import java.util.List;
 public class BaseItem implements Serializable {
     @Expose
     private String name;
+    @Expose
     @Nullable
     /* 直接设置 item，不会被 yml 解析 */
     private ItemStack itemStack;
