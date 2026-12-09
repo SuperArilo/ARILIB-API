@@ -49,6 +49,14 @@ public interface PlaceholderEngine {
     CompletableFuture<List<Component>> renderAsComponentList(List<String> list, OfflinePlayer context);
 
     /**
+     * 同步渲染，可经过 PlaceholderAPI 和插件自定义占位符替换，直接返回 Component 而不经过异步 executor
+     * @param template 渲染内容
+     * @param context 上下文要求
+     * @return 生成的 Component
+     */
+    Component renderSync(String template, OfflinePlayer context);
+
+    /**
      * 直接渲染文字，可经过 PlaceholderAPI, 无法经过插件自定义占位符替换
      * @param template 渲染内容
      * @return 生成的 Component

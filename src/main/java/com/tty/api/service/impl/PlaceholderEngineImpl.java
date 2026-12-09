@@ -35,7 +35,7 @@ public class PlaceholderEngineImpl implements PlaceholderEngine {
         while (matcher.find()) {
             String key = matcher.group(1);
             if (futures.containsKey(key)) continue;
-            registry.find(key, context).ifPresent(resolver -> futures.put(key, resolver.resolve(context)));
+            this.registry.find(key, context).ifPresent(resolver -> futures.put(key, resolver.resolve(context)));
         }
 
         if (futures.isEmpty()) {
@@ -55,6 +55,24 @@ public class PlaceholderEngineImpl implements PlaceholderEngine {
     }
 
     @Override
+    public Component renderSync(String template, OfflinePlayer context) {
+        String string = this.processPlaceholder(template, context);
+
+        Matcher matcher = PATTERN.matcher(string);
+        Map<String, Component> resolved = new HashMap<>();
+        Set<String> seen = new HashSet<>();
+        while (matcher.find()) {
+            String key = matcher.group(1);
+            if (!seen.add(key)) continue;
+            this.registry.find(key, context).ifPresent(resolver -> {
+                String value = resolver.resolve(context).join();
+                resolved.put(key, this.build(value == null ? "" : value, null));
+            });
+        }
+        return this.build(string, resolved);
+    }
+
+    @Override
     public CompletableFuture<Component> renderList(List<String> list, OfflinePlayer context) {
 
         List<String> lines = list.stream().map(line -> this.processPlaceholder(line, context)).toList();
@@ -70,7 +88,7 @@ public class PlaceholderEngineImpl implements PlaceholderEngine {
 
         Map<String, CompletableFuture<String>> futures = new HashMap<>(keys.size());
         for (String key : keys) {
-            registry.find(key, context).ifPresent(resolver -> futures.put(key, resolver.resolve(context)));
+            this.registry.find(key, context).ifPresent(resolver -> futures.put(key, resolver.resolve(context)));
         }
 
         if (futures.isEmpty()) {
@@ -108,7 +126,7 @@ public class PlaceholderEngineImpl implements PlaceholderEngine {
 
         Map<String, CompletableFuture<String>> futures = new HashMap<>(keys.size());
         for (String key : keys) {
-            registry.find(key, context).ifPresent(resolver -> futures.put(key, resolver.resolve(context)));
+            this.registry.find(key, context).ifPresent(resolver -> futures.put(key, resolver.resolve(context)));
         }
 
         if (futures.isEmpty()) {
