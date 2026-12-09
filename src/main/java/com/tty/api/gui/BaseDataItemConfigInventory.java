@@ -112,9 +112,12 @@ public abstract class BaseDataItemConfigInventory<T> extends BaseConfigInventory
     }
 
     private void applyPageResult(PageResult<T> result) {
-        this.lastPageResult = result;
-        this.renderDataItem(this.beforeRenderDataItem(result.records()));
-        this.updatePageButtons(result);
+        List<ItemStack> items = this.beforeRenderDataItem(result.records());
+        this.getPlugin().getExecutorSync().execute(() -> {
+            this.lastPageResult = result;
+            this.renderDataItem(items);
+            this.updatePageButtons(result);
+        });
     }
 
     private void renderDataItem(List<ItemStack> list) {
