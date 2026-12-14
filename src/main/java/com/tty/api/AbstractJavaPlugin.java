@@ -197,7 +197,7 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
                 String defaultVersion = defaultConfig.getString("version", "1.0");
                 String currentVersion = this.getConfig().getString("version", "0");
                 if (new ComparableVersion(currentVersion).compareTo(new ComparableVersion(defaultVersion)) < 0) {
-                    this.getLog().info("your config.yml is outdated v{}. please delete it to regenerate the latest version v{}", currentVersion, defaultVersion);
+                    this.getLog().info("config.yml is outdated (local v{}, latest v{}). Please back up your custom settings, then delete the file and restart the server to regenerate the latest version.", currentVersion, defaultVersion);
                 }
             }
         } catch (IOException e) {
