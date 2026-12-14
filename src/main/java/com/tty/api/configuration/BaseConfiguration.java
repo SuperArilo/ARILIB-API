@@ -44,6 +44,8 @@ public abstract class BaseConfiguration {
     @Getter
     private String relativePath = "";
 
+    private final Object configLock = new Object();
+
     public BaseConfiguration(AbstractJavaPlugin plugin, String relativePath) {
         this.plugin = plugin;
         this.relativePath = relativePath;
@@ -87,7 +89,7 @@ public abstract class BaseConfiguration {
 
     public double getDouble(String keyPath, double defaultValue) {
         if (this.isEmpty()) return defaultValue;
-        return (double) this.cache.get(keyPath, k -> this.configuration.getDouble(k));
+        return (double) this.cache.get(keyPath, k -> this.configuration.getDouble(k, defaultValue));
     }
 
     public <T> T getValue(String keyPath, Type type, T defaultValue) {
@@ -120,26 +122,29 @@ public abstract class BaseConfiguration {
             this.plugin.getLog().warn("configuration file not found. skip set value to save.");
             return;
         }
-        values.forEach((k, v) -> {
-            Object valueToSave = v;
-            if (!(v instanceof Map) && !(v instanceof String) && !(v instanceof Number) && !(v instanceof Boolean)) {
-                try {
-                    valueToSave = GSON.fromJson(GSON.toJson(v),
-                            new TypeToken<Map<String, Object>>(){}.getType());
-                } catch (JsonSyntaxException e) {
-                    this.plugin.getLog().warn(e, "gson json syntax error for key {}", k);
-                } catch (Exception e) {
-                    this.plugin.getLog().warn(e, "unexpected error converting key {}", k);
+        synchronized (this.configLock) {
+            values.forEach((k, v) -> {
+                Object valueToSave = v;
+                if (!(v instanceof Map) && !(v instanceof String) && !(v instanceof Number) && !(v instanceof Boolean)) {
+                    try {
+                        valueToSave = GSON.fromJson(GSON.toJson(v), new TypeToken<Map<String, Object>>(){}.getType());
+                    } catch (JsonSyntaxException e) {
+                        this.plugin.getLog().warn(e, "gson json syntax error for key {}", k);
+                    } catch (Exception e) {
+                        this.plugin.getLog().warn(e, "unexpected error converting key {}", k);
+                    }
                 }
-            }
-            this.configuration.set(path + "." + k, valueToSave);
-        });
-        this.cache.invalidateAll();
+                this.configuration.set(path + "." + k, valueToSave);
+            });
+            this.cache.invalidateAll();
+        }
         this.plugin.getScheduler().runAsync(i -> {
-            try {
-                this.configuration.save(new File(this.plugin.getDataFolder(), this.relativePath));
-            } catch (IOException e) {
-                this.plugin.getLog().error(e, "save file {} error, key path {}.", this.relativePath, path);
+            synchronized (this.configLock) {
+                try {
+                    this.configuration.save(new File(this.plugin.getDataFolder(), this.relativePath));
+                } catch (IOException e) {
+                    this.plugin.getLog().error(e, "save file {} error, key path {}.", this.relativePath, path);
+                }
             }
         });
     }
