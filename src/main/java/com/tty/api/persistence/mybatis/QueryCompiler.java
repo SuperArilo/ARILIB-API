@@ -50,6 +50,18 @@ final class QueryCompiler<T> {
         String column = column(atom.property());
         if (atom.operator() == Query.Operator.IS_NULL) return column + " IS NULL";
         if (atom.operator() == Query.Operator.IS_NOT_NULL) return column + " IS NOT NULL";
+        String rangeOp = switch (atom.operator()) {
+            case GT -> " > ";
+            case LT -> " < ";
+            case GE -> " >= ";
+            case LE -> " <= ";
+            default -> null;
+        };
+        if (rangeOp != null) {
+            String parameter = "{" + parameters.size() + "}";
+            parameters.add(atom.values().getFirst());
+            return column + rangeOp + parameter;
+        }
         if (atom.operator() == Query.Operator.IN && atom.values().isEmpty()) return "1 = 0";
         boolean string = this.model.propertyType(atom.property()) == String.class;
         if (atom.operator() == Query.Operator.IN) {

@@ -12,7 +12,11 @@ public final class Query<T> {
         NE,
         IN,
         IS_NULL,
-        IS_NOT_NULL
+        IS_NOT_NULL,
+        GT,
+        LT,
+        GE,
+        LE
     }
 
     public sealed interface Condition permits Atom, Group {
@@ -37,7 +41,25 @@ public final class Query<T> {
                 case EQ -> value != null && value.equals(this.values.getFirst());
                 case NE -> value != null && !value.equals(this.values.getFirst());
                 case IN -> value != null && this.values.contains(value);
+                case GT -> value != null && compareValues(value, this.values.getFirst()) > 0;
+                case LT -> value != null && compareValues(value, this.values.getFirst()) < 0;
+                case GE -> value != null && compareValues(value, this.values.getFirst()) >= 0;
+                case LE -> value != null && compareValues(value, this.values.getFirst()) <= 0;
             };
+        }
+
+        private static int compareValues(Object left, Object right) {
+            if (left instanceof Number l && right instanceof Number r) {
+                if (l instanceof Double || l instanceof Float || r instanceof Double || r instanceof Float)
+                    return Double.compare(l.doubleValue(), r.doubleValue());
+                return Long.compare(l.longValue(), r.longValue());
+            }
+            if (left instanceof Comparable && left.getClass() == right.getClass()) {
+                @SuppressWarnings("unchecked")
+                int result = ((Comparable<Object>) left).compareTo(right);
+                return result;
+            }
+            throw new IllegalArgumentException("Cannot compare " + left.getClass().getSimpleName() + " with " + right.getClass().getSimpleName());
         }
 
         @Override
@@ -143,6 +165,28 @@ public final class Query<T> {
 
     public Query<T> isNotNull(Getter<T, ?> getter) {
         return atom(getter, Operator.IS_NOT_NULL, List.of());
+    }
+
+    public <V> Query<T> gt(Getter<T, V> getter, V value) {
+        return range(getter, Operator.GT, value);
+    }
+
+    public <V> Query<T> lt(Getter<T, V> getter, V value) {
+        return range(getter, Operator.LT, value);
+    }
+
+    public <V> Query<T> ge(Getter<T, V> getter, V value) {
+        return range(getter, Operator.GE, value);
+    }
+
+    public <V> Query<T> le(Getter<T, V> getter, V value) {
+        return range(getter, Operator.LE, value);
+    }
+
+    private <V> Query<T> range(Getter<T, V> getter, Operator op, V value) {
+        if (value == null)
+            throw new IllegalArgumentException("Range filters require a non-null value");
+        return atom(getter, op, List.of(value));
     }
 
     private Query<T> atom(Getter<T, ?> getter, Operator op, Collection<?> values) {
@@ -257,6 +301,10 @@ public final class Query<T> {
                 case EQ -> property + " = " + values.getFirst();
                 case NE -> property + " <> " + values.getFirst();
                 case IN -> property + " IN " + values;
+                case GT -> property + " > " + values.getFirst();
+                case LT -> property + " < " + values.getFirst();
+                case GE -> property + " >= " + values.getFirst();
+                case LE -> property + " <= " + values.getFirst();
             };
         }
         var group = (Group) condition;
