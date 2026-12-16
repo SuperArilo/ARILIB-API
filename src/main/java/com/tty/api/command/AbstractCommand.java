@@ -9,6 +9,7 @@ import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.brigadier.tree.CommandNode;
 import com.tty.api.AbstractJavaPlugin;
+import com.tty.api.annotations.command.InfoMessages;
 import com.tty.api.annotations.command.CommandMeta;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.MessageComponentSerializer;
@@ -21,6 +22,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public abstract class AbstractCommand implements SuperHandsomeCommand {
@@ -38,13 +40,58 @@ public abstract class AbstractCommand implements SuperHandsomeCommand {
 
     public abstract List<SuperHandsomeCommand> thenCommands();
 
-    protected abstract @NotNull Component onlyUseInGame();
+    private static final Map<Class<?>, InfoMessageListener> INFO_MESSAGE_CACHE = new ConcurrentHashMap<>();
 
-    protected abstract @NotNull Component tokenNotAllow();
+    protected InfoMessageListener infoMessageListener() {
+        return INFO_MESSAGE_CACHE.computeIfAbsent(this.getClass(), AbstractCommand::resolveBaseInfoMessages);
+    }
 
-    protected abstract @NotNull Component disableInGame();
+    /**
+     * 类型化取监听器：沿继承链找 base() 可赋给 type 的注解并实例化，调用方免转型。
+     */
+    protected <T extends InfoMessageListener> T infoMessages(Class<T> type) {
+        for (Class<?> c = this.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            InfoMessages meta = c.getAnnotation(InfoMessages.class);
+            if (meta != null && type.isAssignableFrom(meta.base())) {
+                try {
+                    return type.cast(meta.base().getDeclaredConstructor().newInstance());
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("Cannot instantiate " + meta.base().getName(), e);
+                }
+            }
+        }
+        throw new IllegalStateException("No @InfoMessages(base = " + type.getName() + ") in hierarchy of " + this.getClass().getName());
+    }
 
-    protected abstract @NotNull Component taskAlreadyExits();
+    private static InfoMessageListener resolveBaseInfoMessages(Class<?> commandClass) {
+        for (Class<?> c = commandClass; c != null && c != Object.class; c = c.getSuperclass()) {
+            InfoMessages meta = c.getAnnotation(InfoMessages.class);
+            if (meta != null && meta.base() != InfoMessageListener.class) {
+                try {
+                    return meta.base().getDeclaredConstructor().newInstance();
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("Cannot instantiate InfoMessageListener: " + meta.base().getName(), e);
+                }
+            }
+        }
+        throw new IllegalStateException("No @InfoMessages(base = ...) in hierarchy of " + commandClass.getName());
+    }
+
+    protected @NotNull Component onlyUseInGame() {
+        return this.infoMessageListener().onlyUseInGame().join();
+    }
+
+    protected @NotNull Component tokenNotAllow() {
+        return this.infoMessageListener().tokenNotAllow().join();
+    }
+
+    protected @NotNull Component disableInGame() {
+        return this.infoMessageListener().disableInGame().join();
+    }
+
+    protected @NotNull Component taskAlreadyExits() {
+        return this.infoMessageListener().taskAlreadyExits().join();
+    }
 
     protected abstract boolean isEnableInGame();
 

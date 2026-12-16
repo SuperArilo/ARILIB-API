@@ -1,6 +1,7 @@
 package com.tty.api.command;
 
 import com.tty.api.AbstractJavaPlugin;
+import com.tty.api.annotations.command.InfoMessages;
 import com.tty.api.dto.ComponentListPage;
 import com.tty.api.dto.PageResult;
 import net.kyori.adventure.text.Component;
@@ -9,7 +10,9 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 public abstract class BaseRequiredArgumentPageListCommand<E> extends BaseRequiredArgumentCommand<Integer> {
 
@@ -17,21 +20,25 @@ public abstract class BaseRequiredArgumentPageListCommand<E> extends BaseRequire
         super(plugin);
     }
 
-    //正在请求文本
-    @NotNull
-    protected abstract Component onRequestingText();
+    private static final Map<Class<?>, InfoPageMessageListener> INFO_PAGE_MESSAGE_CACHE = new ConcurrentHashMap<>();
 
-    //无数据时候的文本
-    @NotNull
-    protected abstract Component onNoDataNextText();
+    protected InfoPageMessageListener pageTextListener() {
+        return INFO_PAGE_MESSAGE_CACHE.computeIfAbsent(this.getClass(), BaseRequiredArgumentPageListCommand::resolvePageInfoMessages);
+    }
 
-    //页码输入格式错误时候的文本
-    @NotNull
-    protected abstract Component onInputFormatErrorText();
-
-    //请求失败时候的文本
-    @NotNull
-    protected abstract Component onRequestErrorText(CommandSender sender);
+    private static InfoPageMessageListener resolvePageInfoMessages(Class<?> commandClass) {
+        for (Class<?> c = commandClass; c != null && c != Object.class; c = c.getSuperclass()) {
+            InfoMessages meta = c.getAnnotation(InfoMessages.class);
+            if (meta != null && meta.page() != InfoPageMessageListener.class) {
+                try {
+                    return meta.page().getDeclaredConstructor().newInstance();
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("Cannot instantiate InfoPageMessageListener: " + meta.page().getName(), e);
+                }
+            }
+        }
+        throw new IllegalStateException("No @InfoMessages(page = ...) in hierarchy of " + commandClass.getName());
+    }
 
     //需要渲染的实体类数据
     @NotNull
@@ -55,13 +62,13 @@ public abstract class BaseRequiredArgumentPageListCommand<E> extends BaseRequire
         AbstractJavaPlugin plugin = this.getPlugin();
         int page = resolvePage(sender, args);
 
-        plugin.getScheduler().run(i -> sender.sendMessage(this.onRequestingText()));
+        plugin.getScheduler().run(i -> sender.sendMessage(this.pageTextListener().onRequestingText().join()));
 
         this.getData(page, this.pageSize())
                 .thenCompose(result -> this.renderPage(sender, result))
                 .exceptionally(ex -> {
                     plugin.getLog().error(ex, "query data list error.");
-                    Component errorMsg = this.onRequestErrorText(sender);
+                    Component errorMsg = this.pageTextListener().onRequestErrorText(sender).join();
                     plugin.getScheduler().run(i -> sender.sendMessage(errorMsg));
                     return null;
                 });
@@ -71,7 +78,7 @@ public abstract class BaseRequiredArgumentPageListCommand<E> extends BaseRequire
         try {
             return Integer.parseInt(args[args.length - 1]);
         } catch (NumberFormatException e) {
-            sender.sendMessage(this.onInputFormatErrorText());
+            sender.sendMessage(this.pageTextListener().onInputFormatErrorText().join());
             return 1;
         }
     }
@@ -81,7 +88,7 @@ public abstract class BaseRequiredArgumentPageListCommand<E> extends BaseRequire
         List<E> records = result.records();
 
         if (records.isEmpty()) {
-            plugin.getScheduler().run(i -> sender.sendMessage(this.onNoDataNextText()));
+            plugin.getScheduler().run(i -> sender.sendMessage(this.pageTextListener().onNoDataNextText().join()));
             return CompletableFuture.completedFuture(null);
         }
 
