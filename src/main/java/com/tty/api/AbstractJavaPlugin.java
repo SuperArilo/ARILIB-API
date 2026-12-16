@@ -8,6 +8,7 @@ import com.tty.api.scheduler.RunTask;
 import com.tty.api.scheduler.Scheduler;
 import com.tty.api.service.impl.PlaceholderEngineImpl;
 import com.tty.api.service.placeholder.PlaceholderRegistry;
+import com.tty.api.state.State;
 import com.tty.api.state.StateService;
 import com.tty.api.utils.VersionUtil;
 import lombok.Getter;
@@ -180,7 +181,7 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
 
     @Nullable protected abstract List<BaseConfiguration> configurations();
 
-    @Nullable protected abstract List<StateService<?>> services();
+    @Nullable protected abstract List<StateService<? extends State>> services();
 
     @Nullable protected  abstract List<PlaceholderExpansion> expansions();
 
