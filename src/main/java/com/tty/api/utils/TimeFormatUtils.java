@@ -11,22 +11,18 @@ import java.util.concurrent.TimeUnit;
  */
 public class TimeFormatUtils {
 
-    /**
-     * 格式化经过的时间
-     * @param milliseconds 毫秒数
-     * @return 格式化的时间字符串
-     */
-    public static String format(long milliseconds) {
-        return format(milliseconds, TimeUnit.MILLISECONDS);
+    public static String format(long milliseconds, String[] units) {
+        return format(milliseconds, TimeUnit.MILLISECONDS, units);
     }
 
     /**
      * 格式化经过的时间
      * @param duration 时间量
      * @param unit 时间单位
+     * @param units 单位字符串数组
      * @return 格式化的时间字符串
      */
-    public static String format(long duration, TimeUnit unit) {
+    public static String format(long duration, TimeUnit unit, String[] units) {
         long millis = unit.toMillis(duration);
 
         if (millis == 0) {
@@ -38,26 +34,26 @@ public class TimeFormatUtils {
         long minutes = TimeUnit.MILLISECONDS.toMinutes(millis) % 60;
         long seconds = TimeUnit.MILLISECONDS.toSeconds(millis) % 60;
 
-        return buildTimeString(days, hours, minutes, seconds);
+        return buildTimeString(days, hours, minutes, seconds, units);
     }
 
     /**
      * 构建时间字符串，自动省略为0的单位
      */
-    private static String buildTimeString(long days, long hours, long minutes, long seconds) {
+    private static String buildTimeString(long days, long hours, long minutes, long seconds, String[] units) {
         StringBuilder sb = new StringBuilder();
 
         if (days > 0) {
-            sb.append(days).append("天");
+            sb.append(days).append(units[0]);
         }
         if (hours > 0) {
-            sb.append(hours).append("小时");
+            sb.append(hours).append(units[1]);
         }
         if (minutes > 0) {
-            sb.append(minutes).append("分钟");
+            sb.append(minutes).append(units[2]);
         }
         if (seconds > 0 || sb.isEmpty()) {
-            sb.append(seconds).append("秒");
+            sb.append(seconds).append(units[3]);
         }
 
         return sb.toString();
