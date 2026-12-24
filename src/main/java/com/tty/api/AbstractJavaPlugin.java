@@ -212,10 +212,18 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
             this.configurationManager = new ConfigurationManager(this);
         }
         this.configurationManager.reload(this.configurations(), sender);
+
         if (this.checkVersionTask != null) {
             this.checkVersionTask.cancel();
             this.checkVersionTask = this.createCheckVersionTask();
         }
+    }
+
+    private String getCurrentVersion() {
+        if (Scheduler.isFolia()) {
+            return this.getPluginMeta().getVersion();
+        }
+        return this.getDescription().getVersion();
     }
 
     @SuppressWarnings({"deprecation", "UnstableApiUsage"})
@@ -223,12 +231,7 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
         CompletableFuture<PluginVersion> future = new CompletableFuture<>();
         Log log = this.getLog();
 
-        String current;
-        if (Scheduler.isFolia()) {
-            current = this.getPluginMeta().getVersion();
-        } else {
-            current = this.getDescription().getVersion();
-        }
+        String current = this.getCurrentVersion();
 
         String apiUrl = this.getGithubAuthorLink() + this.getName().toUpperCase() + "/releases/latest";
         Request request = new Request.Builder()
@@ -275,6 +278,8 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
     private RunTask createCheckVersionTask() {
         String link = this.getGithubAuthorLink();
         if (this.isDebug() || link == null || link.isEmpty()) return null;
+        String current = this.getCurrentVersion();
+        if (current == null || !current.matches("^\\d+(\\.\\d+)*$")) return null;
         return this.getScheduler().runAsyncAtFixedRate(i -> {
             if (i.isCancelled()) return;
             this.checkUpdate();
