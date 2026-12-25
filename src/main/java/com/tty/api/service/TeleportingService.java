@@ -37,9 +37,9 @@ public interface TeleportingService {
      * 设置本次传送的结束回调
      *
      * @param uuid     传送 UUID
-     * @param runnable 结束回调
+     * @param consumer 结束回调，入参为本次传送是否成功
      */
-    void after(UUID uuid, Runnable runnable);
+    void after(UUID uuid, Consumer<Boolean> consumer);
 
     /**
      * 设置本次传送的中止回调
