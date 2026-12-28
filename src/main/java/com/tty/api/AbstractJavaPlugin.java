@@ -1,8 +1,7 @@
 package com.tty.api;
 
-import com.google.gson.JsonParser;
-import com.tty.api.dto.PluginVersion;
 import com.tty.api.dto.TempRegisterService;
+import com.tty.api.dto.UpdateInfo;
 import com.tty.api.configuration.BaseConfiguration;
 import com.tty.api.scheduler.RunTask;
 import com.tty.api.scheduler.Scheduler;
@@ -10,6 +9,9 @@ import com.tty.api.service.impl.PlaceholderEngineImpl;
 import com.tty.api.service.placeholder.PlaceholderRegistry;
 import com.tty.api.state.State;
 import com.tty.api.state.StateService;
+import com.tty.api.update.GithubUpdateSource;
+import com.tty.api.update.ModrinthUpdateSource;
+import com.tty.api.update.UpdateSource;
 import com.tty.api.utils.VersionUtil;
 import lombok.Getter;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
@@ -28,6 +30,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -153,6 +156,15 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
     protected abstract String getGithubAuthorLink();
 
     /**
+     * Modrinth 项目 ID，返回 null 则禁用 Modrinth 更新渠道
+     * @return Modrinth 项目 ID
+     */
+    @Nullable
+    protected String getModrinthProjectId() {
+        return null;
+    }
+
+    /**
      * 插件 load 阶段
      */
     protected abstract void loading();
@@ -226,60 +238,24 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
         return this.getDescription().getVersion();
     }
 
-    @SuppressWarnings({"deprecation", "UnstableApiUsage"})
-    private CompletableFuture<@Nullable PluginVersion> requestVersion() {
-        CompletableFuture<PluginVersion> future = new CompletableFuture<>();
-        Log log = this.getLog();
-
-        String current = this.getCurrentVersion();
-
-        String apiUrl = this.getGithubAuthorLink() + this.getName().toUpperCase() + "/releases/latest";
-        Request request = new Request.Builder()
-                .url(apiUrl)
-                .header("Accept", "application/vnd.github.v3+json")
-                .build();
-
-        this.httpClient.newCall(request).enqueue(new Callback() {
-            @Override
-            public void onFailure(@NotNull Call call, @NotNull IOException e) {
-                log.error("failed to check for updates (network/timeout). {}", e.getMessage());
-                future.complete(null);
-            }
-
-            @Override
-            public void onResponse(@NotNull Call call, @NotNull Response response) {
-                String remote = "";
-                try (response) {
-                    if (!response.isSuccessful()) {
-                        if (response.code() == 429) {
-                            log.warn("github api rate limit exceeded, please try again later.");
-                        } else {
-                            log.warn("update check failed, http status code: {}", response.code());
-                        }
-                    } else {
-                        String body = response.body().string();
-                        if (body.isEmpty()) {
-                            log.warn("github api returned empty response");
-                        } else {
-                            remote = JsonParser.parseString(body).getAsJsonObject().get("tag_name").getAsString();
-                        }
-                    }
-                } catch (Exception e) {
-                    log.error("error parsing update response {}", e.getMessage());
-                } finally {
-                    future.complete(new PluginVersion(current, remote.startsWith("v") ? remote.substring(1) : remote));
-                }
-            }
-        });
-
-        return future;
+    private List<UpdateSource> createUpdateSources() {
+        List<UpdateSource> sources = new ArrayList<>();
+        String githubLink = this.getGithubAuthorLink();
+        if (githubLink != null && !githubLink.isEmpty()) {
+            sources.add(new GithubUpdateSource(githubLink + this.getName().toUpperCase() + "/releases/latest", this.httpClient, this.log));
+        }
+        String modrinthId = this.getModrinthProjectId();
+        if (modrinthId != null && !modrinthId.isEmpty()) {
+            sources.add(new ModrinthUpdateSource(modrinthId, this.httpClient, this.log));
+        }
+        return sources;
     }
 
     private RunTask createCheckVersionTask() {
-        String link = this.getGithubAuthorLink();
-        if (this.isDebug() || link == null || link.isEmpty()) return null;
+        if (this.isDebug()) return null;
         String current = this.getCurrentVersion();
         if (current == null || !current.matches("^\\d+(\\.\\d+)*$")) return null;
+        if (this.createUpdateSources().isEmpty()) return null;
         return this.getScheduler().runAsyncAtFixedRate(i -> {
             if (i.isCancelled()) return;
             this.checkUpdate();
@@ -287,19 +263,40 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
     }
 
     public void checkUpdate() {
-        this.requestVersion().thenAcceptAsync(value -> {
-            if (value == null) {
-                this.log.warn("无法检查可更新的版本，请检查网络后重试");
-            } else if (value.hasNewVersion()) {
-                this.log.info("=========================================");
-                this.log.info("发现新版本: {}", value.getRemoteVersion());
-                this.log.info("当前版本: {}", value.getCurrentVersion());
-                this.log.info("=========================================");
-            }
-        }).exceptionallyAsync(i -> {
-            this.getLog().error(i);
-            return null;
-        });
+        List<UpdateSource> sources = this.createUpdateSources();
+        if (sources.isEmpty()) return;
+        String current = this.getCurrentVersion();
+        ComparableVersion pCurrent = new ComparableVersion(current);
+
+        List<CompletableFuture<UpdateInfo>> futures = new ArrayList<>();
+        for (UpdateSource source : sources) {
+            futures.add(source.requestLatest());
+        }
+
+        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
+                .thenAcceptAsync(ignored -> {
+                    boolean anyNew = false;
+                    List<String> lines = new ArrayList<>();
+                    for (int i = 0; i < sources.size(); i++) {
+                        UpdateInfo info = futures.get(i).join();
+                        if (info == null) continue;
+                        if (pCurrent.compareTo(new ComparableVersion(info.getVersion())) < 0) {
+                            anyNew = true;
+                        }
+                        lines.add(String.format("%s %s → %s", sources.get(i).name(), info.getVersion(), info.getDownloadUrl()));
+                    }
+                    if (anyNew) {
+                        this.log.info("=========================================");
+                        this.log.info("Update available! Current version: {}", current);
+                        for (String line : lines) {
+                            this.log.info(line);
+                        }
+                        this.log.info("=========================================");
+                    }
+                }).exceptionallyAsync(i -> {
+                    this.getLog().error(i);
+                    return null;
+                });
     }
 
 }
