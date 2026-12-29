@@ -269,7 +269,7 @@ public final class RepositoryCache<T> {
     }
 
     public void logInvalidate(String entity, int invalidated, int changes) {
-        this.log.debug(entity, invalidated, changes);
+        this.log.debug("[cache] {} invalidate {}/{}", entity, invalidated, changes);
     }
 
 }
