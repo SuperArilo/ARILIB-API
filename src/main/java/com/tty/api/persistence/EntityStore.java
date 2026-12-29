@@ -20,6 +20,8 @@ public interface EntityStore<T, ID> {
 
     CompletableFuture<Long> count(Query<T> query);
 
+    long rank(Query<T> query, T entity);
+
     CompletableFuture<ChangeSet<T>> insert(T entity);
 
     CompletableFuture<ChangeSet<T>> save(T entity);

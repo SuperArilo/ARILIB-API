@@ -145,6 +145,17 @@ public final class MyBatisEntityStore<T, ID> implements EntityStore<T, ID> {
     }
 
     @Override
+    public long rank(Query<T> query, T entity) {
+        var sql = this.compiler.rankSql(query, entity);
+        try (SqlSession session = this.factory.get().openSession(false)) {
+            var wrapper = new QueryWrapper<T>();
+            wrapper.setEntityClass(this.model.entityType());
+            wrapper.apply(sql.expression(), sql.parameters().toArray());
+            return session.getMapper(this.mapperClass).selectCount(wrapper);
+        }
+    }
+
+    @Override
     public CompletableFuture<ChangeSet<T>> insert(T entity) {
         T input = this.model.copy(entity);
         return task(session -> {

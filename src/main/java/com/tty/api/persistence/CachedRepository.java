@@ -38,7 +38,7 @@ public final class CachedRepository<T, ID> implements AutoCloseable {
         this.log = log;
         this.store = Objects.requireNonNull(store);
         this.model = Objects.requireNonNull(store.model());
-        this.cache = new RepositoryCache<>(log, this.model, policy, Objects.requireNonNull(ticker));
+        this.cache = new RepositoryCache<>(log, this.model, policy, Objects.requireNonNull(ticker), store::rank);
         this.writeExecutor = Objects.requireNonNull(writeExecutor);
     }
 

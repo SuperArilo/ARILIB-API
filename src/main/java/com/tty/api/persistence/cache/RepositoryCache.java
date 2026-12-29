@@ -11,6 +11,7 @@ import org.jspecify.annotations.NonNull;
 
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 
@@ -40,18 +41,21 @@ public final class RepositoryCache<T> {
     private final Object lock = new Object();
     private final EntityModel<T, ?> model;
     private final String entityName;
+    private final BiFunction<Query<T>, T, Long> rankFn;
     private final Cache<Key<T>, Entry<T>> singles, collections;
     private final Map<Key<T>, Entry<T>> entries = new HashMap<>();
     private final Map<Object, Set<Key<T>>> byOwner = new HashMap<>();
+    private final Map<Object, Set<Key<T>>> byEntity = new HashMap<>();
     private final Set<Key<T>> unscoped = new HashSet<>();
     private final Queue<Entry<T>> removed = new ConcurrentLinkedQueue<>();
 
     private record Slot<E>(CompletableFuture<Object> hit, Entry<E> entry) {}
 
-    public RepositoryCache(Log log, EntityModel<T, ?> model, CachePolicy policy, Ticker ticker) {
+    public RepositoryCache(Log log, EntityModel<T, ?> model, CachePolicy policy, Ticker ticker, BiFunction<Query<T>, T, Long> rankFn) {
         this.log = log;
         this.model = Objects.requireNonNull(model);
         this.entityName = model.entityType().getSimpleName();
+        this.rankFn = Objects.requireNonNull(rankFn);
         this.singles = this.build(policy.singleEntries(), policy, ticker);
         this.collections = this.build(policy.collectionEntries(), policy, ticker);
     }
@@ -114,6 +118,27 @@ public final class RepositoryCache<T> {
                     if (keys.isEmpty()) this.byOwner.remove(owner);
                 }
             }
+        this.unindexPage(entry);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void indexPage(Entry<T> entry) {
+        if (entry.key.kind() != Kind.PAGE || !(entry.value instanceof PageResult)) return;
+        for (T record : ((PageResult<T>) entry.value).records())
+            this.byEntity.computeIfAbsent(this.model.id(record), k -> new HashSet<>()).add(entry.key);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void unindexPage(Entry<T> entry) {
+        if (entry.key.kind() != Kind.PAGE || !(entry.value instanceof PageResult)) return;
+        for (T record : ((PageResult<T>) entry.value).records()) {
+            Object id = this.model.id(record);
+            var keys = this.byEntity.get(id);
+            if (keys != null) {
+                keys.remove(entry.key);
+                if (keys.isEmpty()) this.byEntity.remove(id);
+            }
+        }
     }
 
     private void drain() {
@@ -163,6 +188,7 @@ public final class RepositoryCache<T> {
                         try {
                             entry.value = Objects.requireNonNull(value, "cache result");
                             this.cache(key).put(key, entry);
+                            this.indexPage(entry);
                             this.drain();
                         } catch (Throwable ex) {
                             failure = ex;
@@ -196,6 +222,31 @@ public final class RepositoryCache<T> {
         int invalidated;
         synchronized (lock) {
             this.drain();
+            Set<Key<T>> toInvalidate = new HashSet<>();
+
+            for (var change : changes.changes()) {
+                T before = change.before();
+                T after = change.after();
+                T indexEntity = before != null ? before : after;
+                var pageKeys = this.byEntity.get(this.model.id(indexEntity));
+                if (pageKeys == null || pageKeys.isEmpty()) {
+                    this.addMatchingRanges(before, after, toInvalidate);
+                    continue;
+                }
+                for (Key<T> pageKey : pageKeys) {
+                    Query<T> query = pageKey.query();
+                    int nb = pageKey.page();
+                    int lo = nb;
+                    int hi = Integer.MAX_VALUE;
+                    if (after != null) {
+                        int na = this.pageOf(after, query, pageKey.size());
+                        lo = Math.min(nb, na);
+                        hi = Math.max(nb, na);
+                    }
+                    this.invalidatePageRange(query, lo, hi, toInvalidate);
+                }
+            }
+
             Set<Key<T>> candidates = new HashSet<>(unscoped);
             if (model.grouped())
                 for (var change : changes.changes()) {
@@ -204,19 +255,21 @@ public final class RepositoryCache<T> {
                     if (change.after() != null)
                         candidates.addAll(byOwner.getOrDefault(model.owner(change.after()), Set.of()));
                 }
-
-            invalidated = 0;
-
             for (Key<T> key : candidates) {
+                if (key.kind() == Kind.PAGE) continue;
                 var entry = this.entries.get(key);
                 if (entry == null) continue;
-                boolean affected = key.kind() != Kind.ONE || changes.changes().stream().anyMatch(c -> key.query().matches(c.before()) || key.query().matches(c.after()));
+                boolean affected = changes.changes().stream().anyMatch(c -> key.query().matches(c.before()) || key.query().matches(c.after()));
+                if (affected) toInvalidate.add(key);
+            }
 
-                if (affected) {
-                    this.unregister(entry);
-                    this.cache(key).invalidate(key);
-                    invalidated++;
-                }
+            invalidated = 0;
+            for (Key<T> key : toInvalidate) {
+                var entry = this.entries.get(key);
+                if (entry == null) continue;
+                this.unregister(entry);
+                this.cache(key).invalidate(key);
+                invalidated++;
             }
             this.drain();
 
@@ -224,10 +277,46 @@ public final class RepositoryCache<T> {
         this.logInvalidate(this.entityName, invalidated, changes.changes().size());
     }
 
+    private void addMatchingRanges(T before, T after, Set<Key<T>> sink) {
+        T anchor = after != null ? after : before;
+        Set<Query<T>> seen = new HashSet<>();
+        for (Entry<T> e : this.entries.values()) {
+            Key<T> k = e.key;
+            if (k.kind() != Kind.PAGE || !k.query().matches(anchor)) continue;
+            Query<T> q = k.query();
+            if (!seen.add(q)) continue;
+            int size = k.size();
+            int lo, hi = Integer.MAX_VALUE;
+            if (before != null && after != null) {
+                int p1 = this.pageOf(before, q, size);
+                int p2 = this.pageOf(after, q, size);
+                lo = Math.min(p1, p2);
+                hi = Math.max(p1, p2);
+            } else {
+                lo = this.pageOf(anchor, q, size);
+            }
+            this.invalidatePageRange(q, lo, hi, sink);
+        }
+    }
+
+    private void invalidatePageRange(Query<T> query, int lo, int hi, Set<Key<T>> sink) {
+        for (Entry<T> e : this.entries.values()) {
+            Key<T> k = e.key;
+            if (k.kind() == Kind.PAGE && k.page() >= lo && k.page() <= hi && k.query().equals(query))
+                sink.add(k);
+        }
+    }
+
+    private int pageOf(T entity, Query<T> query, int size) {
+        long rank = this.rankFn.apply(query, entity);
+        return (int) (rank / size) + 1;
+    }
+
     public void clear() {
         synchronized (lock) {
             entries.clear();
             byOwner.clear();
+            byEntity.clear();
             unscoped.clear();
             singles.invalidateAll();
             collections.invalidateAll();

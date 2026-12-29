@@ -1,6 +1,7 @@
 package com.tty.api.persistence.mybatis;
 
 import com.tty.api.persistence.model.EntityModel;
+import com.tty.api.persistence.model.BeanAccess;
 import com.tty.api.persistence.query.Query;
 import com.tty.api.enumType.SQLType;
 
@@ -37,6 +38,42 @@ final class QueryCompiler<T> {
 
         var parameters = new ArrayList<>();
         return new Sql(condition(query.condition(), parameters), List.copyOf(parameters));
+    }
+
+    Sql rankSql(Query<T> query, T entity) {
+        if (query.entityType() != this.model.entityType())
+            throw new IllegalArgumentException("Query entity mismatch");
+        var parameters = new ArrayList<>();
+        String conditionSql = condition(query.condition(), parameters);
+        String beforeSql = sortsBefore(query.orders(), entity, parameters);
+        return new Sql("(" + conditionSql + ") AND (" + beforeSql + ")", List.copyOf(parameters));
+    }
+
+    private String sortsBefore(List<Query.Order> orders, T entity, List<Object> parameters) {
+        var effective = new ArrayList<>(orders);
+        boolean hasId = false;
+        for (Query.Order order : orders)
+            if (order.property().equals(this.model.idProperty())) hasId = true;
+        if (!hasId) effective.add(new Query.Order(this.model.idProperty(), true));
+
+        var disjuncts = new ArrayList<String>();
+        var equalities = new ArrayList<String>();
+        for (int i = 0; i < effective.size(); i++) {
+            Query.Order order = effective.get(i);
+            String column = orderColumn(order.property());
+            Object value = BeanAccess.read(entity, order.property());
+            String valueParameter = "{" + parameters.size() + "}";
+            parameters.add(value);
+            String comparison = order.ascending() ? " < " : " > ";
+            String prefix = equalities.isEmpty() ? "" : String.join(" AND ", equalities) + " AND ";
+            disjuncts.add("(" + prefix + column + comparison + valueParameter + ")");
+            if (i < effective.size() - 1) {
+                String equalityParameter = "{" + parameters.size() + "}";
+                parameters.add(value);
+                equalities.add(column + " = " + equalityParameter);
+            }
+        }
+        return "(" + String.join(" OR ", disjuncts) + ")";
     }
 
     private String condition(Query.Condition condition, List<Object> parameters) {
