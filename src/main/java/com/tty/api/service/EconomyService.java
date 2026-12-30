@@ -1,6 +1,7 @@
 package com.tty.api.service;
 
 import net.milkbowl.vault.economy.EconomyResponse;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
@@ -30,6 +31,13 @@ public interface EconomyService {
      * @return 返回该玩家的存款；Vault 缺失时返回 0.0
      */
     Double getBalance(Player player);
+
+    /**
+     * 获取指定玩家的存款数量，支持离线玩家
+     * @param player 被检查玩家，可为离线
+     * @return 返回该玩家的存款；Vault 缺失时返回 0.0
+     */
+    Double getBalance(OfflinePlayer player);
 
     /**
      * 检查指定玩家是否有足够的金钱
