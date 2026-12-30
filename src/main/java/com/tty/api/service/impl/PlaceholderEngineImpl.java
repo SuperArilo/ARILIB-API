@@ -55,6 +55,28 @@ public class PlaceholderEngineImpl implements PlaceholderEngine {
     }
 
     @Override
+    public CompletableFuture<Component> render(String template, OfflinePlayer context, Map<String, Component> map) {
+        String string = this.processPlaceholder(template, context);
+        Matcher matcher = PATTERN.matcher(string);
+        Map<String, CompletableFuture<String>> futures = new HashMap<>();
+        while (matcher.find()) {
+            String key = matcher.group(1);
+            if (futures.containsKey(key)) continue;
+            this.registry.find(key, context).ifPresent(resolver -> futures.put(key, resolver.resolve(context)));
+        }
+        CompletableFuture<?>[] all = futures.values().toArray(new CompletableFuture[0]);
+        return CompletableFuture.allOf(all).thenApplyAsync(v -> {
+            Map<String, Component> resolved = new HashMap<>(futures.size() + map.size());
+            futures.forEach((k, f) -> {
+                String join = f.join();
+                resolved.put(k, this.build(join == null ? "" : join, null));
+            });
+            resolved.putAll(map);
+            return this.build(string, resolved);
+        }, this.executor);
+    }
+
+    @Override
     public Component renderSync(String template, OfflinePlayer context) {
         String string = this.processPlaceholder(template, context);
 

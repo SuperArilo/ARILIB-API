@@ -33,6 +33,15 @@ public interface PlaceholderEngine {
     CompletableFuture<Component> render(String template, OfflinePlayer context);
 
     /**
+     * 渲染指定内容，可经过 PlaceholderAPI 和插件自定义占位符替换，并合并传入的临时占位符
+     * @param template 渲染内容
+     * @param context 上下文要求
+     * @param map 临时占位符，与注册占位符的解析结果合并后替换
+     * @return 生成的 Component
+     */
+    CompletableFuture<Component> render(String template, OfflinePlayer context, Map<String, Component> map);
+
+    /**
      * 将指定字符串数组渲染为可换行的 Component ，可经过 PlaceholderAPI 和插件自定义占位符替换
      * @param templates 渲染内容
      * @param context 上下文要求
