@@ -148,12 +148,15 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
         this.disabling();
     }
 
-    /**
-     * 用于插件更新的基础地址
-     * @return 插件更新的基础地址
-     */
-    @Nullable
-    protected abstract String getGithubAuthorLink();
+    private List<String> getGithubAuthors() {
+        List<String> authors;
+        if (Scheduler.isFolia()) {
+            authors = this.getPluginMeta().getAuthors();
+        } else {
+            authors = this.getDescription().getAuthors();
+        }
+        return authors != null ? authors : List.of();
+    }
 
     /**
      * Modrinth 项目 ID，返回 null 则禁用 Modrinth 更新渠道
@@ -240,9 +243,14 @@ public abstract class AbstractJavaPlugin extends JavaPlugin {
 
     private List<UpdateSource> createUpdateSources() {
         List<UpdateSource> sources = new ArrayList<>();
-        String githubLink = this.getGithubAuthorLink();
-        if (githubLink != null && !githubLink.isEmpty()) {
-            sources.add(new GithubUpdateSource(githubLink + this.getName().toUpperCase() + "/releases/latest", this.httpClient, this.log));
+        List<String> candidateUrls = new ArrayList<>();
+        for (String author : this.getGithubAuthors()) {
+            if (author != null && !author.isEmpty()) {
+                candidateUrls.add("https://api.github.com/repos/" + author + "/" + this.getName().toUpperCase() + "/releases/latest");
+            }
+        }
+        if (!candidateUrls.isEmpty()) {
+            sources.add(new GithubUpdateSource(candidateUrls, this.httpClient, this.log));
         }
         String modrinthId = this.getModrinthProjectId();
         if (modrinthId != null && !modrinthId.isEmpty()) {
