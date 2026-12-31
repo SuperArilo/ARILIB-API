@@ -17,6 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 public abstract class BaseDataItemConfigInventory<T> extends BaseConfigInventory {
@@ -33,6 +34,7 @@ public abstract class BaseDataItemConfigInventory<T> extends BaseConfigInventory
     private ItemStack nextOrigin;
 
     private volatile CompletableFuture<PageResult<T>> currentRequest;
+    private final AtomicInteger requestSeq = new AtomicInteger();
 
     public BaseDataItemConfigInventory(AbstractJavaPlugin plugin, Player player) {
         super(plugin, player);
@@ -88,12 +90,11 @@ public abstract class BaseDataItemConfigInventory<T> extends BaseConfigInventory
             consumer.accept(PageResult.build(List.of(), 0, 0, this.pageNum));
             return;
         }
-        if (this.currentRequest == future) return;
+        int seq = this.requestSeq.incrementAndGet();
         this.currentRequest = future;
         this.loading = true;
         future.thenAcceptAsync(result -> {
-            if (future.isCancelled()) {
-                this.loading = false;
+            if (seq != this.requestSeq.get() || future.isCancelled()) {
                 return;
             }
             try {
@@ -103,10 +104,10 @@ public abstract class BaseDataItemConfigInventory<T> extends BaseConfigInventory
             }
         }, this.getPlugin().getExecutorAsync())
         .exceptionallyAsync(ex -> {
-            if (!future.isCancelled()) {
+            if (seq == this.requestSeq.get() && !future.isCancelled()) {
                 this.getPlugin().getLog().error(ex, "request data error");
+                this.loading = false;
             }
-            this.loading = false;
             return null;
         }, this.getPlugin().getExecutorAsync());
     }
@@ -114,19 +115,27 @@ public abstract class BaseDataItemConfigInventory<T> extends BaseConfigInventory
     private void applyPageResult(PageResult<T> result) {
         List<ItemStack> items = this.beforeRenderDataItem(result.records());
         this.getPlugin().getExecutorSync().execute(() -> {
-            this.lastPageResult = result;
-            this.renderDataItem(items);
-            this.updatePageButtons(result);
+            try {
+                this.lastPageResult = result;
+                this.renderDataItem(items);
+                this.updatePageButtons(result);
+            } catch (Exception e) {
+                this.getPlugin().getLog().error(e, "apply page result failed. type: {}", this.getType());
+            }
         });
     }
 
     private void renderDataItem(List<ItemStack> list) {
         long l = System.currentTimeMillis();
         List<Integer> slotList = ((BaseDataMenu) config()).getDataItems().getSlot();
-        if (list.size() > slotList.size()) throw new IllegalArgumentException("");
+        if (list.size() > slotList.size()) throw new IllegalArgumentException("data items exceed configured slots: " + list.size() + " > " + slotList.size());
 
         for (int i = 0; i < slotList.size(); i++) {
             Integer slot = slotList.get(i);
+            if (slot == null || slot < 0 || slot >= this.size()) {
+                this.getPlugin().getLog().warn("data item slot {} out of range (size {}), skipped.", slot, this.size());
+                continue;
+            }
             this.getInventory().clear(slot);
             if (i < list.size()) {
                 ItemStack item = list.get(i);
@@ -208,6 +217,7 @@ public abstract class BaseDataItemConfigInventory<T> extends BaseConfigInventory
         }
         try {
             ItemStack itemStack = this.createItemStack(pageDisable.getMaterial().toUpperCase());
+            if (itemStack == null) return;
             ItemMeta itemMeta = itemStack.getItemMeta();
             itemMeta.displayName(this.getPlugin().getEngine().directRender(pageDisable.getName(), this.getOfflinePlayer()));
             itemStack.setItemMeta(itemMeta);

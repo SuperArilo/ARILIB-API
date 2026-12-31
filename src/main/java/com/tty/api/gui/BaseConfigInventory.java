@@ -74,7 +74,7 @@ public abstract class BaseConfigInventory extends BaseInventory {
             this.renderFunctionItems(i);
             return CompletableFuture.completedFuture(true);
         }, this.getPlugin().getExecutorSync())
-        .thenAcceptAsync(Void -> this.whenRenderComplete(inventory), this.getPlugin().getExecutorAsync())
+        .thenAcceptAsync(Void -> this.whenRenderComplete(inventory), this.getPlugin().getExecutorSync())
         .exceptionallyAsync(throwable -> {
             this.getPlugin().getLog().warn(throwable, "GUI async render failed");
             this.getInventory().close();
@@ -101,7 +101,17 @@ public abstract class BaseConfigInventory extends BaseInventory {
         List<Component> collect = mask.getLore().stream().map(i -> this.getPlugin().getEngine().directRender(i, this.offlinePlayer)).toList();
 
         for (Integer i : mask.getSlot()) {
-            ItemStack itemStack = ItemStack.of(Material.valueOf(mask.getMaterial().toUpperCase()));
+            if (i == null || i < 0 || i >= this.size()) {
+                this.getPlugin().getLog().warn("mask slot {} out of range (size {}), skipped.", i, this.size());
+                continue;
+            }
+            ItemStack itemStack;
+            try {
+                itemStack = ItemStack.of(Material.valueOf(mask.getMaterial().toUpperCase()));
+            } catch (IllegalArgumentException e) {
+                this.getPlugin().getLog().error(e, "invalid mask material: {}", mask.getMaterial());
+                continue;
+            }
             this.getPlugin().getNbtManager().setNbt(NbtGuiValue.GUI_MASK_ICON, itemStack, PersistentDataType.STRING, FunctionType.MASK_ICON.getName());
 
             ItemMeta itemMeta = itemStack.getItemMeta();
@@ -123,7 +133,13 @@ public abstract class BaseConfigInventory extends BaseInventory {
             //判断字段 item stack 是否存在
             ItemStack prvateItemStack = value.getItemStack();
             if (prvateItemStack == null) {
-                ItemStack o = ItemStack.of(Material.valueOf(value.getMaterial().toUpperCase()));
+                ItemStack o;
+                try {
+                    o = ItemStack.of(Material.valueOf(value.getMaterial().toUpperCase()));
+                } catch (IllegalArgumentException e) {
+                    this.getPlugin().getLog().error(e, "invalid function item material: {}", value.getMaterial());
+                    continue;
+                }
                 this.getPlugin().getNbtManager().setNbt(NbtGuiValue.GUI_FUNCTION_ICON, o, PersistentDataType.STRING, functionType.getName());
 
                 ItemMeta mo = o.getItemMeta();
@@ -134,6 +150,10 @@ public abstract class BaseConfigInventory extends BaseInventory {
                 mo.lore(value.getLore().stream().map(i -> this.getPlugin().getEngine().directRender(i, this.getOfflinePlayer())).toList());
                 o.setItemMeta(mo);
                 for (Integer integer : value.getSlot()) {
+                    if (integer == null || integer < 0 || integer >= this.size()) {
+                        this.getPlugin().getLog().warn("function item {} slot {} out of range (size {}), skipped.", functionType, integer, this.size());
+                        continue;
+                    }
                     this.getInventory().setItem(integer, o);
                 }
             } else {
@@ -141,6 +161,10 @@ public abstract class BaseConfigInventory extends BaseInventory {
                 ItemMeta itemMeta = prvateItemStack.getItemMeta();
                 prvateItemStack.setItemMeta(itemMeta);
                 for (Integer integer : value.getSlot()) {
+                    if (integer == null || integer < 0 || integer >= this.size()) {
+                        this.getPlugin().getLog().warn("function item {} slot {} out of range (size {}), skipped.", functionType, integer, this.size());
+                        continue;
+                    }
                     this.getInventory().setItem(integer, prvateItemStack);
                 }
             }
