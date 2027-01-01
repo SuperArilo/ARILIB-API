@@ -8,6 +8,7 @@ import com.tty.api.dto.gui.Mask;
 import com.tty.api.enumType.FunctionType;
 import com.tty.api.enumType.IconKeyType;
 import com.tty.api.enumType.NbtGuiValue;
+import com.tty.api.scheduler.RunTask;
 import lombok.Getter;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
@@ -32,6 +33,9 @@ public abstract class BaseConfigInventory extends BaseInventory {
 
     @Getter
     private final OfflinePlayer offlinePlayer;
+
+    private volatile RunTask refreshTask;
+    private volatile boolean scheduledClosed = false;
 
     private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("<([^>]+)>");
 
@@ -75,11 +79,65 @@ public abstract class BaseConfigInventory extends BaseInventory {
             return CompletableFuture.completedFuture(true);
         }, this.getPlugin().getExecutorSync())
         .thenAcceptAsync(Void -> this.whenRenderComplete(inventory), this.getPlugin().getExecutorSync())
+        .thenRunAsync(this::scheduleAutoRefresh, this.getPlugin().getExecutorSync())
         .exceptionallyAsync(throwable -> {
             this.getPlugin().getLog().warn(throwable, "GUI async render failed");
             this.getInventory().close();
             return null;
         }, this.getPlugin().getExecutorSync());
+    }
+
+    private void scheduleAutoRefresh() {
+        if (this.scheduledClosed) return;
+        Integer update = this.config().getUpdate();
+        if (update == null || update <= 0) return;
+        org.bukkit.entity.Entity entity = org.bukkit.Bukkit.getEntity(this.offlinePlayer.getUniqueId());
+        if (entity == null) {
+            return;
+        }
+        this.refreshTask = this.getPlugin().getScheduler().runAtEntityFixedRate(entity, task -> {
+            if (!this.offlinePlayer.isOnline()) {
+                this.cancelRefresh();
+                return;
+            }
+            this.refreshGui();
+        }, null, update, update);
+    }
+
+    protected void refreshGui() {
+        CompletableFuture.supplyAsync(() -> {
+            Mask mask = this.getPlugin().getConfigurationManager().deepCopy(this.baseMenu.getMask(), Mask.class);
+            this.beforeRenderMasksAsync(mask);
+            return mask;
+        }, this.getPlugin().getExecutorAsync())
+        .thenComposeAsync(i -> {
+            this.renderMasks(i);
+            return CompletableFuture.completedFuture(true);
+        }, this.getPlugin().getExecutorSync())
+        .thenComposeAsync(i -> {
+            Map<String, FunctionItems> copy = this.getPlugin().getConfigurationManager().deepCopy(this.baseMenu.getFunctionItems(), new TypeToken<Map<String, FunctionItems>>() {}.getType());
+            this.beforeRenderFunctionItemsAsync(copy);
+            return CompletableFuture.completedFuture(copy);
+        }, this.getPlugin().getExecutorAsync())
+        .thenAcceptAsync(i -> this.renderFunctionItems(i), this.getPlugin().getExecutorSync())
+        .exceptionallyAsync(throwable -> {
+            this.getPlugin().getLog().warn(throwable, "GUI refresh failed. type: {}", this.getType());
+            return null;
+        }, this.getPlugin().getExecutorSync());
+    }
+
+    private void cancelRefresh() {
+        RunTask task = this.refreshTask;
+        this.refreshTask = null;
+        if (task != null && !task.isCancelled()) {
+            task.cancel();
+        }
+    }
+
+    @Override
+    protected void onScheduledClose() {
+        this.scheduledClosed = true;
+        this.cancelRefresh();
     }
 
     protected abstract void beforeRenderMasksAsync(@Nullable Mask mask);

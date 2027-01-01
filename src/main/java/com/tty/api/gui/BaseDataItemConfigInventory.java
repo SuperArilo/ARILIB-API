@@ -195,6 +195,12 @@ public abstract class BaseDataItemConfigInventory<T> extends BaseConfigInventory
     }
 
     @Override
+    protected void refreshGui() {
+        if (this.loading) return;
+        this.requestAndAccept(this::applyPageResult);
+    }
+
+    @Override
     protected void onClose() {
         CompletableFuture<PageResult<T>> req = this.currentRequest;
         if (req != null && !req.isDone()) {

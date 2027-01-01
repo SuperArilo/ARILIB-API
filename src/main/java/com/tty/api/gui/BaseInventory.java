@@ -56,6 +56,12 @@ public abstract class BaseInventory implements InventoryHolder {
     protected abstract void onClose();
 
     /**
+     * 关闭前取消定时任务等调度资源
+     */
+    protected void onScheduledClose() {
+    }
+
+    /**
      * 返回当前创建的 gui type 类型
      * @return gui 类型，如果有
      */
@@ -70,6 +76,7 @@ public abstract class BaseInventory implements InventoryHolder {
     public void close() {
         if (!plugin.isEnabled()) {
             try {
+                this.onScheduledClose();
                 this.onClose();
                 this.getInventory().close();
                 this.plugin.getLog().debug("inventory {} has been cleaned (sync).", this.getType());
@@ -78,6 +85,7 @@ public abstract class BaseInventory implements InventoryHolder {
             }
         } else {
             CompletableFuture.supplyAsync(() -> {
+                this.onScheduledClose();
                 this.onClose();
                 this.plugin.getLog().debug("inventory {} has been cleaned.", this.getType());
                 return true;

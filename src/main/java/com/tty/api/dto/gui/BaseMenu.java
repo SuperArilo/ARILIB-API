@@ -16,6 +16,8 @@ public class BaseMenu extends BaseVersion implements Serializable {
     @Expose
     private Integer row;
     @Expose
+    private Integer update;
+    @Expose
     private Mask mask;
     @Expose
     private Map<String, FunctionItems> functionItems;
