@@ -9,6 +9,7 @@ import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
 import com.tty.api.configuration.AllowDownloadConfiguration;
 import com.tty.api.configuration.BaseConfiguration;
+import com.tty.api.dto.gui.DeepCopyable;
 import com.tty.api.event.WhenPluginConfigReloadCompleteEvent;
 import com.tty.api.service.placeholder.PlaceholderEngine;
 import net.kyori.adventure.text.Component;
@@ -32,6 +33,7 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -92,6 +94,20 @@ public class ConfigurationManager {
     }
 
     public @Nullable <T> T deepCopy(T obj, Type typeOfT) {
+        if (obj == null) {
+            return null;
+        }
+        if (obj instanceof DeepCopyable<?> copyable) {
+            return (T) copyable.copy();
+        }
+        if (obj instanceof Map<?, ?> map && !map.isEmpty()
+                && map.values().stream().allMatch(value -> value instanceof DeepCopyable)) {
+            Map<Object, Object> copy = new LinkedHashMap<>(map.size());
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                copy.put(entry.getKey(), ((DeepCopyable<?>) entry.getValue()).copy());
+            }
+            return (T) copy;
+        }
         try {
             return this.gson.fromJson(this.gson.toJson(obj), typeOfT);
         } catch (JsonSyntaxException e) {

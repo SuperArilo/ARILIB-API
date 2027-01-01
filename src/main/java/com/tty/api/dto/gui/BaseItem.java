@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Data
-public class BaseItem implements Serializable {
+public class BaseItem implements Serializable, DeepCopyable<BaseItem> {
     @Expose
     private String name;
     @Expose
@@ -23,4 +23,20 @@ public class BaseItem implements Serializable {
     private List<Integer> slot;
     @Expose
     private List<String> lore = new ArrayList<>();
+
+    @Override
+    public BaseItem copy() {
+        BaseItem copy = new BaseItem();
+        this.copyFieldsTo(copy);
+        return copy;
+    }
+
+    /** 子类 copy() 共用：标量复用引用，itemStack 克隆，slot/lore 包新列表 */
+    protected void copyFieldsTo(BaseItem target) {
+        target.name = this.name;
+        target.itemStack = this.itemStack == null ? null : this.itemStack.clone();
+        target.material = this.material;
+        target.slot = this.slot == null ? null : new ArrayList<>(this.slot);
+        target.lore = this.lore == null ? null : new ArrayList<>(this.lore);
+    }
 }

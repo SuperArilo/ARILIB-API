@@ -10,4 +10,12 @@ import lombok.EqualsAndHashCode;
 public class FunctionItems extends BaseItem {
     @Expose
     private FunctionType type;
+
+    @Override
+    public FunctionItems copy() {
+        FunctionItems copy = new FunctionItems();
+        this.copyFieldsTo(copy);
+        copy.type = this.type;
+        return copy;
+    }
 }

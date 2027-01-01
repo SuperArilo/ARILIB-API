@@ -9,4 +9,10 @@ import java.io.Serializable;
 @Data
 public class Mask extends BaseItem implements Serializable {
 
+    @Override
+    public Mask copy() {
+        Mask copy = new Mask();
+        this.copyFieldsTo(copy);
+        return copy;
+    }
 }
