@@ -3,14 +3,19 @@ package com.tty.api.state;
 import com.tty.api.AbstractJavaPlugin;
 import com.tty.api.scheduler.RunTask;
 import lombok.Getter;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Entity;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 
-public abstract class StateService<T extends State> {
+public abstract class StateService<T extends State> implements Listener {
 
     private final AbstractJavaPlugin plugin;
     /**
@@ -38,6 +43,7 @@ public abstract class StateService<T extends State> {
         this.c = c;
         this.isAsync = isAsync;
         this.plugin = javaPlugin;
+        Bukkit.getPluginManager().registerEvents(this, javaPlugin);
     }
 
     public List<T> getAllStates() {
@@ -211,6 +217,11 @@ public abstract class StateService<T extends State> {
         synchronized (this.stateList) {
             this.stateList.stream().filter(i -> i.getOwner().equals(owner)).forEach(i -> i.setOver(true));
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        this.stopStateByOwner(event.getPlayer());
     }
 
     /**
